@@ -1,5 +1,7 @@
 from odoo import api, fields, models
 
+from .enterprise import EnterpriseError
+
 # The only things that travel. Hours, shifts and time off stay here.
 SHARED = ["name", "work_email", "work_phone", "job_title"]
 
@@ -8,7 +10,8 @@ class Employee(models.Model):
     _inherit = "hr.employee"
 
     bridge_contact = fields.Integer("Contact in Enterprise", copy=False, readonly=True, groups="hr.group_hr_user")
-    bridge_agreed = fields.Json(copy=False, groups="hr.group_hr_user")  # what both sides last agreed on
+    # What Enterprise had when both sides were last settled. Under "here" stands what we had then, if that was something else and stays so.
+    bridge_agreed = fields.Json(copy=False, groups="hr.group_hr_user")
 
     _bridge_contact_once = models.UniqueIndex("(bridge_contact) WHERE bridge_contact > 0")
 
@@ -28,10 +31,11 @@ class Employee(models.Model):
         return result
 
     def _bridge_fill_login(self, user):
-        """Odoo takes the email and phone of the login over to the employee, also when they are empty. So the login gets the employee's first."""
-        partner = user.sudo().partner_id
+        """Odoo takes the email and phone of the login over to the employee, also when they are empty. So the login gets the employee's first. The
+        email only from somebody who may change logins, because the link for a new password goes there."""
+        partner, free = user.sudo().partner_id, user.has_access("write")
         for employee in self.sudo().filtered("bridge_contact"):
-            known = {"email": employee.work_email, "phone": employee.work_phone}
+            known = {"email": free and employee.work_email, "phone": employee.work_phone}
             missing = {name: value for name, value in known.items() if value and not partner[name]}
             if missing:
                 partner.write(missing)
@@ -40,6 +44,30 @@ class Employee(models.Model):
     def _bridge_find(self, contact):
         people = self.sudo().with_context(active_test=False, from_bridge=True)
         return people.search([("bridge_contact", "=", contact)], limit=1)
+
+    def _bridge_values(self):
+        return {name: self[name] or False for name in SHARED}
+
+    def _bridge_changed(self):
+        """What was changed here since both sides were last settled."""
+        agreed = self.bridge_agreed or {}
+        before = {**agreed, **agreed.get("here", {})}
+        return [name for name, value in self._bridge_values().items() if value != before.get(name)]
+
+    def _bridge_way(self, row):
+        """For the comparison: which way a change still has to go, "in" or "out". Nothing if both sides match, or differ and are to stay so."""
+        if not self or not row:
+            return "in"
+        agreed, ours, changed = self.bridge_agreed or {}, self._bridge_values(), self._bridge_changed()
+        differ = {name: value for name, value in row["values"].items() if value != ours[name]}
+        if any(value != agreed.get(name) for name, value in differ.items()):
+            return "in"
+        # Enterprise still has what both agreed on, so the change was made here, for example through the login.
+        return "out" if any(name in changed for name in differ) else None
+
+    def _bridge_settle(self, there, here):
+        """Remember what Enterprise has now, and what we have where that stays different."""
+        self.bridge_agreed = {**there, "on_staff": True, **({"here": here} if here else {})}
 
     @api.model
     def _bridge_in(self, contact):
@@ -54,15 +82,32 @@ class Employee(models.Model):
 
         theirs = rows[0]["values"]
         if not employee:
-            employee = employee.create({**theirs, "bridge_contact": contact, "bridge_agreed": theirs})
+            employee = employee.create({**theirs, "bridge_contact": contact})
+            employee._bridge_settle(theirs, {})
             return f"{employee.name}: added"
 
-        # Take over what changed there, unless it was also changed here. Then ours wins.
-        agreed = employee.bridge_agreed or {}
-        news = {n: v for n, v in theirs.items() if v != agreed.get(n) and (employee[n] or False) == agreed.get(n)}
+        # Take over what changed there, unless it was also changed here. Then ours wins, and goes there.
+        ours, changed, agreed, news, said = employee._bridge_values(), employee._bridge_changed(), employee.bridge_agreed or {}, {}, ""
+        here = agreed.get("here", {})
+        for name, value in theirs.items():
+            if value == agreed.get(name) and value != ours[name]:
+                continue  # nothing new there. What we have was changed here, or stays different
+            here.pop(name, None)
+            if value == ours[name]:
+                continue
+            if name == "work_email" and employee.user_id:
+                # The link for a new password goes to this address. Whoever may edit contacts there could get into any login here.
+                said = ". The email stays as it is here, because a login belongs to it"
+                if not ours[name]:
+                    here[name] = False  # there is nothing we could send back
+            elif name not in changed:
+                news[name] = value
         back = not employee.active
-        employee.write({**news, "active": True, "bridge_agreed": {**agreed, **news}})
-        return f"{employee.name}: " + (", ".join(news) or ("back on staff" if back else "no change"))
+        employee.write({**news, "active": True})
+        employee._bridge_settle(theirs, here)
+        if employee._bridge_changed():
+            self.env["staff.bridge.job"]._add("out", contact)
+        return f"{employee.name}: " + (", ".join(news) or ("back on staff" if back else "no change")) + said
 
     @api.model
     def _bridge_out(self, contact):
@@ -70,10 +115,12 @@ class Employee(models.Model):
         employee = self._bridge_find(contact)
         if not employee:
             return "Deleted here in the meantime, nothing to do"
-        ours = {name: employee[name] or False for name in SHARED}
-        agreed = employee.bridge_agreed or {}
-        news = {name: value for name, value in ours.items() if value != agreed.get(name)}
+        ours, agreed = employee._bridge_values(), dict(employee.bridge_agreed or {})
+        news = {name: ours[name] for name in employee._bridge_changed()}
+        here = agreed.pop("here", {})
+        if employee.user_id and news.get("work_email") is False:
+            here["work_email"] = news.pop("work_email")  # a login without an email. Enterprise keeps what it has
         if news:
             self.env["staff.bridge.enterprise"].write_back(contact, news)
-            employee.bridge_agreed = ours
+        employee._bridge_settle({**agreed, **news}, {name: value for name, value in here.items() if name not in news})
         return f"{employee.name}: " + (", ".join(news) + " sent" if news else "no change")

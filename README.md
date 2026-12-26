@@ -150,7 +150,9 @@ docker compose restart odoo
 
 ## Giving somebody a login
 
-Odoo takes the email and phone of a new login over to the employee, also when they are empty. Since version 20.0.1.0.1 the bridge fills in what is missing on the login first, so nothing gets lost. If the login has another email, that one counts, and Enterprise gets it with the next comparison.
+Odoo takes the email and phone of a new login over to the employee, also when they are empty. So the bridge fills in what is missing on the login first. It does that with the email only if you may manage users yourself. If the login has another email, that one counts, and Enterprise gets it with the next comparison.
+
+From then on, change that email in Community. What somebody enters in Enterprise isn't taken over any more, and the one from Community goes back there. The link for a new password is sent to this address, so whoever may edit contacts in Enterprise could otherwise get into the login. Name, phone and job title still travel both ways.
 
 ## What this does not cover
 

@@ -3,7 +3,6 @@ from datetime import timedelta
 
 from odoo import api, fields, models
 
-from .employee import SHARED
 from .enterprise import NO_ANSWER, EnterpriseError
 
 _logger = logging.getLogger(__name__)
@@ -78,19 +77,16 @@ class Job(models.Model):
         rows = self.env["staff.bridge.enterprise"].contacts([])
         if not rows:  # there are always contacts, so the bridge user lost its rights. Going on would archive everybody.
             raise EnterpriseError("Enterprise showed no contacts at all, so nothing was changed. Check the rights of the bridge user.")
-        there = {row["contact"]: row["values"] for row in rows if row["on_staff"]}
+        there = {row["contact"]: row for row in rows if row["on_staff"]}
         staff = self.env["hr.employee"].sudo().search([("bridge_contact", ">", 0)])
-        here = {person.bridge_contact: {name: person[name] or False for name in SHARED} for person in staff}
-        different = [contact for contact in there.keys() | here.keys() if there.get(contact) != here.get(contact)]
-        agreed = {person.bridge_contact: person.bridge_agreed for person in staff}
+        here = {person.bridge_contact: person for person in staff}
+        ways = {contact: here.get(contact, staff.browse())._bridge_way(there.get(contact)) for contact in there.keys() | here.keys()}
         # What waits already is found again and again, there one job is enough.
         waiting = {(job.direction, job.contact) for job in self.search([("state", "=", "waiting")])}
-        for contact in different:
-            # Enterprise still has what both agreed on, so the change was made here, for example through the login.
-            ours = contact in here and there.get(contact) == agreed.get(contact)
-            direction = "out" if ours else "in"
-            if (direction, contact) not in waiting:
-                self._add(direction, contact)
+        different = [(way, contact) for contact, way in ways.items() if way]
+        for way, contact in different:
+            if (way, contact) not in waiting:
+                self._add(way, contact)
         return len(different)
 
     @api.model
