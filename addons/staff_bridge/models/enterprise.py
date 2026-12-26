@@ -1,6 +1,6 @@
 import requests
 
-from odoo import models
+from odoo import api, models
 
 
 class EnterpriseError(Exception):
@@ -8,6 +8,8 @@ class EnterpriseError(Exception):
 
 
 class Enterprise(models.AbstractModel):
+    """What happens here happens with the key of the bridge user. So nobody may call it from a browser or over Odoo's API: a method either begins
+    with an underscore, or it has @api.private."""
     _name = "staff.bridge.enterprise"
     _description = "Talks to Odoo Enterprise"
 
@@ -31,9 +33,11 @@ class Enterprise(models.AbstractModel):
             raise EnterpriseError(f"Enterprise said {answer.status_code}: {answer.text[:200]}")
         return answer.json()
 
+    @api.private
     def staff_count(self):
         return self._call("search_count", domain=[(self._setting("field"), "=", True)])
 
+    @api.private
     def contacts(self, domain):
         """The contacts, in our own words. 'on_staff' is the checkbox."""
         staff = self._setting("field")
@@ -50,6 +54,7 @@ class Enterprise(models.AbstractModel):
             },
         } for row in rows]
 
+    @api.private
     def write_back(self, contact, values):
         theirs = {"name": "name", "work_email": "email", "work_phone": "phone", "job_title": "function"}
         self._call("write", ids=[contact], vals={theirs[ours]: value for ours, value in values.items()})

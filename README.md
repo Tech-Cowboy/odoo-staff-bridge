@@ -4,7 +4,9 @@ Connects **Odoo Community** (the staff side: people, time clock, time off) to **
 
 In Enterprise, your staff are ordinary contacts with one extra checkbox, **Staff**. Tick it, and the person appears as an employee in Community. Change a name, email, phone or job title on either side, and the other side follows. Untick it, and the employee is archived, not deleted.
 
-Made for Odoo 20. This is the exact code from the video "Bypassing the Lite User in Odoo: Full Setup, Step by Step".
+Made for Odoo 20. This is the code from the video "Bypassing the Lite User in Odoo: Full Setup, Step by Step", with a few repairs since then.
+
+> **Installed before December 26, 2026? Please [update](#a-newer-version).** Up to version 20.0.1.0.2, anybody with a login in Community, even a customer with a portal login, could read and change the contacts in Enterprise through the bridge. Version 20.0.1.0.3 closes that. The API key itself could not be read. If people you don't trust had a login, search the contacts in Enterprise for changes made by the user Staff Bridge.
 
 ## Read this first
 
@@ -108,6 +110,16 @@ Look at Staff Bridge > **Queue** in Community. Every change is listed with its r
 | 403 | The bridge user may not see or change contacts |
 | Enterprise did not answer | The Enterprise address |
 | Nothing in the queue at all | The webhook address in the rule, and whether the tunnel is running |
+
+## A newer version
+
+Make a backup first. Then, with the name of your Community database instead of `staff`:
+
+```bash
+git pull
+docker compose exec odoo sh -c 'odoo --db_host=$HOST -r $USER -w $PASSWORD -d staff -u staff_bridge --stop-after-init --http-port 8099'
+docker compose restart odoo
+```
 
 ## Giving somebody a login
 

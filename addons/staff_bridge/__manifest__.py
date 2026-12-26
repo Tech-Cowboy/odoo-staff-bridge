@@ -1,6 +1,6 @@
 {
     "name": "Staff Bridge",
-    "version": "20.0.1.0.2",
+    "version": "20.0.1.0.3",
     "summary": "Keeps the staff list in Community in step with contacts in Enterprise",
     "author": "Kavalo",
     "website": "https://www.kavalo.ai",
