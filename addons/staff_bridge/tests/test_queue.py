@@ -209,10 +209,10 @@ class TestQueue(TransactionCase):
         """Odoo lets only administrators change that contact. And its email is where the link for a new password goes."""
         self.bring(9)
         self.logins = self.refused = {9}
-        self.person(9).work_phone = "555 0103"
+        self.person(9).write({"work_phone": "555 0103", "work_email": "dana@example.com"})
         self.jobs._run_queue()
-        self.assertEqual((self.jobs.search([], limit=1).state, self.there[9]["work_phone"]), ("done", False))
-        self.assertEqual(self.last(), "Dana Whitlock has a login in Enterprise, so only an administrator can change that contact there. Not sent: work_phone")
+        self.assertEqual((self.jobs.search([], limit=1).state, self.there[9]["work_phone"], self.there[9]["work_email"]), ("done", False, False))
+        self.assertEqual(self.last(), "Dana Whitlock has a login in Enterprise, so only an administrator can change that contact there. Not sent: work_email, work_phone")
         self.unticked = {7, 8}
         self.assertEqual((self.jobs._compare(), self.person(9).work_phone), (0, "555 0103"), "not every hour again")
         self.there[9]["work_phone"] = "555 0104"

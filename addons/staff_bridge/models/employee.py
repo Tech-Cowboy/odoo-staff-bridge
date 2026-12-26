@@ -152,8 +152,9 @@ class Employee(models.Model):
         agreed.update({name: theirs[name] for name in news})
         here = {name: value for name, value in agreed.pop("here", {}).items() if name not in news}
         news = {name: value for name, value in news.items() if value != theirs[name]}
-        said = ""
-        if "work_email" in news and (login or not news["work_email"] and employee._bridge_login()):  # for the same reason as above
+        said, asked = "", ", ".join(news)
+        if "work_email" in news and (login or not news["work_email"] and employee._bridge_login()):
+            # Never the email of a login there, for the same reason as in _bridge_in. And if a login here has none, Enterprise keeps what it has.
             here["work_email"] = news.pop("work_email")
             said = ". The email stays as it is there, because " + ("a login belongs to it" if login else "the login here has none")
         try:
@@ -164,6 +165,6 @@ class Employee(models.Model):
                 raise
             # Odoo lets only those who manage users change the contact of somebody with a login. Trying again wouldn't help.
             employee._bridge_settle(agreed, {**here, **news})
-            return f"{employee.name} has a login in Enterprise, so only an administrator can change that contact there. Not sent: {', '.join(news)}"
+            return f"{employee.name} has a login in Enterprise, so only an administrator can change that contact there. Not sent: {asked}"
         employee._bridge_settle({**agreed, **news}, here)
         return f"{employee.name}: " + (", ".join(news) + " sent" if news else "no change") + said
