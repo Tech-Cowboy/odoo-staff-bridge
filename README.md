@@ -2,11 +2,11 @@
 
 Connects **Odoo Community** (the staff side: people, time clock, time off) to **Odoo Enterprise** (the business side).
 
-In Enterprise, your staff are ordinary contacts with one extra checkbox, **Staff**. Tick it, and the person appears as an employee in Community. Change a name, email, phone or job title on either side, and the other side follows. Untick it, and the employee is archived, not deleted.
+In Enterprise, your staff are ordinary contacts with one extra checkbox, **Staff**. Tick it, and the person appears as an employee in Community. Change a name, email, phone or job title on either side, and the other side follows. [Logins](#giving-somebody-a-login) are the one exception. Untick it, and the employee is archived, not deleted.
 
 Made for Odoo 20. This is the code from the video "Bypassing the Lite User in Odoo: Full Setup, Step by Step", with a few repairs since then.
 
-> **Installed before December 26, 2026? Please [update](#a-newer-version).** Up to version 20.0.1.0.2, anybody with a login in Community, even a customer with a portal login, could read and change the contacts in Enterprise through the bridge. Version 20.0.1.0.3 closes that. The API key itself could not be read. If people you don't trust had a login, search the contacts in Enterprise for changes made by the user Staff Bridge.
+> **Is your version older than 20.0.1.1.0? Please [update](#a-newer-version).** Older versions have security gaps: anybody with a login in Community could read and change the contacts in Enterprise through the bridge, and whoever may edit contacts in Enterprise could get into the logins of staff in Community. Your version stands in `addons/staff_bridge/__manifest__.py`. After the update, please also [look back](#look-back).
 
 ## Read this first
 
@@ -123,21 +123,45 @@ Look at Staff Bridge > **Queue** in Community. Every change is listed with its r
 
 ## A newer version
 
-Make a backup first. Then, with the name of your Community database instead of `staff`:
+1. Make a backup.
+2. In the folder with `docker-compose.yml`, with the name of your Community database instead of `staff`:
 
-```bash
-git pull
-docker compose exec odoo sh -c 'odoo --db_host=$HOST -r $USER -w $PASSWORD -d staff -u staff_bridge --stop-after-init --http-port 8099'
-docker compose restart odoo
-```
+   ```bash
+   git pull
+   docker compose exec odoo sh -c 'odoo --db_host=$HOST -r $USER -w $PASSWORD -d staff -u staff_bridge --stop-after-init --http-port 8099'
+   docker compose restart odoo
+   ```
 
-What is new in 20.0.1.1.0:
+   That also updates every other package that builds on the Staff Bridge. If you have several databases, do it for each of them.
+3. Open Staff Bridge > **Compare both sides**.
 
+### What is new in 20.0.1.1.0
+
+Security:
+
+- **The key of the bridge.** Before, anybody with a login in Community, even a customer with a portal login, could read and change the contacts in Enterprise through the bridge. Now only the bridge itself can. The API key could not be read. (Also in 20.0.1.0.3.)
+- **The email of a login.** The email of somebody who has a login in Community isn't taken over from Enterprise any more. The link for a new password goes to that address, so whoever may edit contacts in Enterprise could have it sent to themselves, and get into that login. More under [Giving somebody a login](#giving-somebody-a-login).
+- **Which contact belongs to whom.** Only the bridge decides that. Before, somebody with the right to edit employees could enter the number of any other contact over Odoo's API, and the bridge then changed that one in Enterprise.
+- **Copies.** A copy of the database that is neutralized no longer has the key. More under [A copy for testing](#a-copy-for-testing).
+
+What works better:
+
+- Whoever comes over gets the time zone of your company. Before, it was always UTC, and the hours of an evening could land on the next day. The update corrects that for everybody from the bridge who has no login. Hours that are recorded already stay on their day.
+- If a phone number is changed on both sides, the one from Community counts, and both sides match again.
+- Whoever is archived in Community stays archived. Before, they came back within the hour. See [Somebody leaves](#somebody-leaves).
+- Nothing is sent any more about somebody who isn't on staff in Enterprise.
+- Changes to staff who also have a login in Enterprise no longer fail again and again.
 - Programs can change an employee over Odoo's API again. Before, with the bridge installed, Odoo answered `missing a required argument: 'values'`.
 - A change that is made while the last one is on its way isn't left out any more.
 - While Enterprise can't be reached, the queue waits instead of asking again for every single change. The hourly comparison goes on by itself afterwards, also after a week.
-- Only the bridge says which contact an employee belongs to. Before, somebody with the right to edit employees could put in the number of any other contact over Odoo's API, and the bridge then changed that one in Enterprise.
-- A copy of the database that is neutralized no longer has the key. More about that in the next section.
+- A wrong address is told in plain words.
+
+### Look back
+
+If people you don't fully trust had a login on either side before the update, spend a few minutes on this:
+
+- In Enterprise, search the contacts for changes made by the user Staff Bridge, and see whether they make sense.
+- In Community, go through Settings > Users. Does the email of every login belong to that person? If not, correct it, and give the login a new password.
 
 ## A copy for testing
 
@@ -173,7 +197,7 @@ From then on, change that email in Community. What somebody enters in Enterprise
 - Privacy rules for staff data where you live
 - The API key and webhook secret are stored in the Community database. Whoever is an administrator there, or has a backup, can read them.
 
-If both sides change the same field at the same moment, the Community value wins.
+If both sides change the same field before the bridge has carried it over, the Community value wins.
 
 ## License
 

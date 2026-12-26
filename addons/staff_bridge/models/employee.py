@@ -54,6 +54,10 @@ class Employee(models.Model):
         zone, administrator = self.env.company.tz, self.env.ref("base.user_admin", raise_if_not_found=False)
         return zone if zone and zone != "UTC" else administrator and administrator.sudo().tz or "UTC"
 
+    def _bridge_login(self):
+        """The login behind the work contact. Also one that is archived, or that was taken from the employee: Odoo leaves them the login's contact."""
+        return self.user_id or self.work_contact_id.with_context(active_test=False).user_ids
+
     def _bridge_values(self):
         return {name: self[name] or False for name in SHARED}
 
@@ -115,11 +119,11 @@ class Employee(models.Model):
             here.pop(name, None)
             if value == ours[name]:
                 continue
-            if name == "work_email" and employee.user_id:
+            if name == "work_email" and employee._bridge_login():
                 # The link for a new password goes to this address. Whoever may edit contacts there could get into any login here.
                 said = ". The email stays as it is here, because a login belongs to it"
-                if not ours[name] or rows[0].get("login"):
-                    here[name] = ours[name]  # there is nothing to send back, or it is a login there as well. Then each keeps its own
+                if not ours[name] or rows[0].get("login") or ours[name].lower() == (value or "").lower():
+                    here[name] = ours[name]  # nothing to send back, a login there as well, or the same in another spelling. Each keeps its own
             elif back or name not in changed:
                 news[name] = value
         employee.write({**news, "active": True})
@@ -149,7 +153,7 @@ class Employee(models.Model):
         here = {name: value for name, value in agreed.pop("here", {}).items() if name not in news}
         news = {name: value for name, value in news.items() if value != theirs[name]}
         said = ""
-        if "work_email" in news and (login or employee.user_id and not news["work_email"]):  # for the same reason as above
+        if "work_email" in news and (login or not news["work_email"] and employee._bridge_login()):  # for the same reason as above
             here["work_email"] = news.pop("work_email")
             said = ". The email stays as it is there, because " + ("a login belongs to it" if login else "the login here has none")
         try:

@@ -94,6 +94,20 @@ class TestLogin(TransactionCase):
         self.run_queue()
         self.assertEqual((user.email, self.there["work_email"], self.jobs._compare()), ("lena@example.com", "lena@example.com", 0))
 
+    def test_nor_by_a_login_that_was_taken_away(self):
+        user = self.login(email="lena@example.com")
+        self.lena.user_id = user
+        self.lena.user_id = False  # the work contact stays the one of the login
+        self.change_there(work_email="somebody@else.example")
+        self.assertEqual((user.email, self.there["work_email"], self.jobs._compare()), ("lena@example.com", "lena@example.com", 0))
+
+    def test_the_same_email_in_another_spelling(self):
+        self.lena.user_id = self.login(email="Lena@Example.com")
+        self.jobs._compare()
+        self.run_queue()
+        self.change_there(work_email="lena@example.com")  # some automation there, which would do it again each time
+        self.assertEqual((self.lena.work_email, self.there["work_email"], self.jobs._compare()), ("Lena@Example.com", "lena@example.com", 0))
+
     def test_a_login_on_both_sides(self):
         user = self.login(email="lena@example.com")
         self.lena.user_id, self.login_there = user, True
