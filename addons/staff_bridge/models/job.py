@@ -55,8 +55,11 @@ class Job(models.Model):
         staff = self.env["hr.employee"].sudo().search([("bridge_contact", ">", 0)])
         here = {person.bridge_contact: {name: person[name] or False for name in SHARED} for person in staff}
         different = [contact for contact in there.keys() | here.keys() if there.get(contact) != here.get(contact)]
+        agreed = {person.bridge_contact: person.bridge_agreed for person in staff}
         for contact in different:
-            self._add("in", contact)
+            # Enterprise still has what both agreed on, so the change was made here, for example through the login.
+            ours = contact in here and there.get(contact) == agreed.get(contact)
+            self._add("out" if ours else "in", contact)
         return len(different)
 
     @api.model

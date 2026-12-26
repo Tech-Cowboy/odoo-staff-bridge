@@ -14,11 +14,22 @@ class Employee(models.Model):
 
     def write(self, values):
         """Somebody changed an employee here: tell Enterprise."""
+        if values.get("user_id"):
+            self._bridge_fill_login(self.env["res.users"].browse(values["user_id"]))
         result = super().write(values)
         if not self.env.context.get("from_bridge") and any(name in values for name in SHARED):
             for employee in self.sudo().filtered("bridge_contact"):
                 self.env["staff.bridge.job"].sudo()._add("out", employee.bridge_contact)
         return result
+
+    def _bridge_fill_login(self, user):
+        """Odoo takes the email and phone of the login over to the employee, also when they are empty. So the login gets the employee's first."""
+        partner = user.sudo().partner_id
+        for employee in self.sudo().filtered("bridge_contact"):
+            known = {"email": employee.work_email, "phone": employee.work_phone}
+            missing = {name: value for name, value in known.items() if value and not partner[name]}
+            if missing:
+                partner.write(missing)
 
     @api.model
     def _bridge_find(self, contact):

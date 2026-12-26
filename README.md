@@ -109,6 +109,10 @@ Look at Staff Bridge > **Queue** in Community. Every change is listed with its r
 | Enterprise did not answer | The Enterprise address |
 | Nothing in the queue at all | The webhook address in the rule, and whether the tunnel is running |
 
+## Giving somebody a login
+
+Odoo takes the email and phone of a new login over to the employee, also when they are empty. Since version 20.0.1.0.1 the bridge fills in what is missing on the login first, so nothing gets lost. If the login has another email, that one counts, and Enterprise gets it with the next comparison.
+
 ## What this does not cover
 
 - Backups, updates, HTTPS and monitoring of your Community server
