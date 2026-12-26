@@ -56,6 +56,7 @@ class Job(models.Model):
             self.env.ref("staff_bridge.cron_queue").sudo()._trigger(later)
 
     def action_try_again(self):
+        self.check_access("write")  # also when no job is given: this starts the queue
         self.write({"state": "waiting", "tries": 0, "next_try": fields.Datetime.now()})
         self.env.ref("staff_bridge.cron_queue").sudo()._trigger()
 

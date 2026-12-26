@@ -28,6 +28,7 @@ class Settings(models.TransientModel):
 
     def action_bridge_test(self):
         """Save what is on the screen, then ask Enterprise one harmless question."""
+        self.check_access("write")
         self.set_values()
         try:
             count = self.env["staff.bridge.enterprise"].staff_count()

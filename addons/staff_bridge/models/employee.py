@@ -24,6 +24,7 @@ class Employee(models.Model):
     def write(self, vals):
         """Somebody changed an employee here: tell Enterprise. Odoo's API passes arguments by name, so this one has to be called vals."""
         if vals.get("user_id"):
+            self.check_access("write")
             self._bridge_fill_login(self.env["res.users"].browse(vals["user_id"]))
         result = super().write(vals)
         if not self.env.context.get("from_bridge") and any(name in vals for name in SHARED):
