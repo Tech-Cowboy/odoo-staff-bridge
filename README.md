@@ -116,7 +116,9 @@ Look at Staff Bridge > **Queue** in Community. Every change is listed with its r
 |---|---|
 | 401 | The API key is wrong or expired |
 | 403 | The bridge user may not see or change contacts |
-| Enterprise did not answer | The Enterprise address |
+| Enterprise did not answer | The Enterprise address, which ends before `/odoo`, and the database name |
+| has a login in Enterprise | Nothing is broken, see [Giving somebody a login](#giving-somebody-a-login) |
+| archived here, but Staff is still ticked | Nothing is broken, see [Somebody leaves](#somebody-leaves) |
 | Nothing in the queue at all | The webhook address in the rule, and whether the tunnel is running |
 
 ## A newer version

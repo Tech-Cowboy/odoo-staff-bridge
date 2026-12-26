@@ -34,9 +34,15 @@ class Enterprise(models.AbstractModel):
             raise EnterpriseError(f"{NO_ANSWER} ({type(error).__name__}). Check the address.") from error
         if answer.status_code == 401:
             raise EnterpriseError("Enterprise said 401: the API key is wrong or has expired.", 401)
+        try:
+            data = answer.json()
+        except ValueError as error:  # another part of Odoo, another website, a database that isn't there, or a server that is being restarted
+            if answer.status_code >= 500:
+                raise EnterpriseError(f"Enterprise said {answer.status_code}: {answer.reason}", answer.status_code) from error
+            raise EnterpriseError(f"{NO_ANSWER} (a web page came instead). Check the address, such as https://mycompany.odoo.com, and the database name.") from error
         if answer.status_code != 200:
             raise EnterpriseError(f"Enterprise said {answer.status_code}: {answer.text[:200]}", answer.status_code)
-        return answer.json()
+        return data
 
     @api.private
     def staff_count(self):
