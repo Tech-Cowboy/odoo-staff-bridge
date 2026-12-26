@@ -82,6 +82,8 @@ For real use, put the door behind your own domain with HTTPS instead.
 
 Enter the address as **Our public address** and save. Community then shows the full **Webhook address**. Treat it like a password.
 
+The address ends with a secret, and that also stands in the logs of Odoo and of the door, so don't pass those on as they are. Whoever has it can't read or change anything, but can keep the bridge busy. For a new one, activate the developer mode (Settings, at the bottom), open Settings > Technical > **System Parameters**, search for `staff_bridge.secret`, and delete it. Then open Settings > Staff Bridge again, and put the new address into every rule in Enterprise. Until you do, changes come with the hourly comparison.
+
 ## 7. Enterprise: the automation rule
 
 Contacts > Studio > **Automations** > New.
@@ -126,6 +128,25 @@ What is new in 20.0.1.1.0:
 - Programs can change an employee over Odoo's API again. Before, with the bridge installed, Odoo answered `missing a required argument: 'values'`.
 - A change that is made while the last one is on its way isn't left out any more.
 - While Enterprise can't be reached, the queue waits instead of asking again for every single change. The hourly comparison goes on by itself afterwards, also after a week.
+- Only the bridge says which contact an employee belongs to. Before, somebody with the right to edit employees could put in the number of any other contact over Odoo's API, and the bridge then changed that one in Enterprise.
+- A copy of the database that is neutralized no longer has the key. More about that in the next section.
+
+## A copy for testing
+
+A copy of your Community database has the bridge's key in it. As soon as Odoo runs with it, it works like the original: what somebody only tries out there changes the real contacts in Enterprise, and what was waiting at the time of the backup is sent. That goes for a duplicate, and also for a backup that you restore just to look at it.
+
+So tick **Neutralize** when you duplicate or restore in the database manager (http://localhost:8069/web/database/manager). That is Odoo's own way to make a copy harmless: a red bar at the top, no emails, no scheduled jobs. Since version 20.0.1.1.0, it takes the key and the secret of the bridge out of the copy as well.
+
+If you made the copy in another way, do the same before anybody works in it:
+
+```bash
+docker compose exec odoo sh -c 'odoo neutralize --db_host=$HOST -r $USER -w $PASSWORD -d staff-copy'
+docker compose restart odoo
+```
+
+- **To try the bridge in the copy,** connect it to a copy of Enterprise, for example a staging branch on Odoo.sh. Don't take any other test database: there, the same numbers belong to other contacts. Then open Settings > Technical > **Scheduled Actions**, search for Staff Bridge, tick both, and choose Actions > **Unarchive**.
+- **With two databases on one server,** Odoo can't tell which one a webhook is for, and what changes in Enterprise waits for the hourly comparison. So delete the copy when you are done, or keep it on another computer.
+- **If a backup takes the place of a lost original,** don't tick Neutralize. The next comparison brings the contacts up to date.
 
 ## Giving somebody a login
 

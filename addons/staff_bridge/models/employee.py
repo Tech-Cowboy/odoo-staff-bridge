@@ -12,6 +12,11 @@ class Employee(models.Model):
 
     _bridge_contact_once = models.UniqueIndex("(bridge_contact) WHERE bridge_contact > 0")
 
+    def _has_field_access(self, field, operation):
+        """The bridge changes with its key the contact whose number stands here. So only the bridge says which one that is, and nobody can put in
+        another number over Odoo's API. For the form alone, `readonly` would do."""
+        return super()._has_field_access(field, operation) and (operation == "read" or self.env.su or field.name not in ("bridge_contact", "bridge_agreed"))
+
     def write(self, vals):
         """Somebody changed an employee here: tell Enterprise. Odoo's API passes arguments by name, so this one has to be called vals."""
         if vals.get("user_id"):
