@@ -1,0 +1,127 @@
+# Odoo Staff Bridge
+
+Connects **Odoo Community** (the staff side: people, time clock, time off) to **Odoo Enterprise** (the business side).
+
+In Enterprise, your staff are ordinary contacts with one extra checkbox, **Staff**. Tick it, and the person appears as an employee in Community. Change a name, email, phone or job title on either side, and the other side follows. Untick it, and the employee is archived, not deleted.
+
+Made for Odoo 20. This is the exact code from the video "Bypassing the Lite User in Odoo: Full Setup, Step by Step".
+
+## Read this first
+
+- This is a teaching example. Try it with made-up people before you put real staff data in it.
+- Not approved or endorsed by Odoo, and not legal advice. Odoo's light user guide and its subscription agreement describe who counts in different ways. Check your own contract, and ask Odoo.
+- Anybody who works in Enterprise still needs their own seat there. Don't share logins.
+- The bridge user is a normal user, so it takes a paid seat.
+
+## What you need
+
+- Odoo Enterprise 20 with Studio and the external API. Odoo says the external API is only on the Custom plan. Nothing gets installed on this side, so the steps are meant for Odoo Online and Odoo.sh alike. Tested on Odoo.sh.
+- A computer or server with Docker.
+
+## 1. Start Community
+
+```bash
+echo "DB_PASSWORD=$(openssl rand -hex 16)" > .env
+docker compose up -d
+```
+
+Open http://localhost:8069 and create a database. Keep the master password somewhere safe. Then activate **Employees**, **Attendances**, **Time Off** and **Staff Bridge** under Apps.
+
+## 2. Enterprise: the Staff checkbox
+
+Open any contact, open Studio, and drag a **CheckBox** onto the form. Type the label **Staff** right away, so the technical name becomes `x_studio_staff`. Close Studio.
+
+If your field got another name, enter that name as "Staff field" in step 5.
+
+## 3. Enterprise: the bridge user
+
+Settings > Users > New.
+
+| Field | Value |
+|---|---|
+| Name | Staff Bridge |
+| Role | User |
+| Contact | Creation |
+| Sales, and everything else | No |
+
+Save, then open the menu next to the name and choose **Change Password**.
+
+Log in as that user in a private window: your picture > **My Preferences** > **Security** > **Create API Key**. Copy the key; Odoo shows it once. Keys expire, so put the renewal in your calendar.
+
+## 4. Test the key
+
+```bash
+URL=https://mycompany.odoo.com
+DB=mycompany
+read -s KEY      # paste the key, press Enter
+
+curl $URL/json/2/res.partner/search_read \
+  -H "Authorization: bearer $KEY" \
+  -H "X-Odoo-Database: $DB" \
+  -H "Content-Type: application/json" \
+  -d '{"domain": [["name", "=", "Lena Marsh"]], "fields": ["name", "phone", "x_studio_staff"]}'
+```
+
+## 5. Community: the connection
+
+Settings > Staff Bridge. Enter the Enterprise address, the database name and the key, then **Save and test the connection**.
+
+## 6. An address Enterprise can reach
+
+For a test:
+
+```bash
+cloudflared tunnel --url http://localhost:8070
+```
+
+Port 8070 is the "door" (`door.conf`). It lets through the webhook path and answers 404 to everything else. If you already have a `~/.cloudflared/config.yml` for another tunnel, it takes over and you get 404 for everything; run this from an account or computer without one.
+
+For real use, put the door behind your own domain with HTTPS instead.
+
+Enter the address as **Our public address** and save. Community then shows the full **Webhook address**. Treat it like a password.
+
+## 7. Enterprise: the automation rule
+
+Contacts > Studio > **Automations** > New.
+
+| Field | Value |
+|---|---|
+| Trigger | On create and edit |
+| When updating | Name, Email, Phone, Job Position, Staff, Active |
+| Action | Send Webhook Notification |
+| URL | the webhook address from step 6 |
+| Fields | leave empty |
+
+## 8. Try it
+
+Tick **Staff** on a contact and save. The person appears under Employees in Community.
+
+People you ticked before the rule existed: Staff Bridge > **Compare both sides**.
+
+## When something doesn't arrive
+
+Look at Staff Bridge > **Queue** in Community. Every change is listed with its result. Failed ones are tried again by themselves, waiting longer each time, and there is a **Try again** button.
+
+| What you see | What to check |
+|---|---|
+| 401 | The API key is wrong or expired |
+| 403 | The bridge user may not see or change contacts |
+| Enterprise did not answer | The Enterprise address |
+| Nothing in the queue at all | The webhook address in the rule, and whether the tunnel is running |
+
+## What this does not cover
+
+- Backups, updates, HTTPS and monitoring of your Community server
+- Payroll
+- Several companies in one database, or several contacts for one person
+- Moving old employee records, hours or time off balances
+- Privacy rules for staff data where you live
+- The API key and webhook secret are stored in the Community database. Whoever is an administrator there, or has a backup, can read them.
+
+If both sides change the same field at the same moment, the Community value wins.
+
+## License
+
+LGPL-3. See `LICENSE` and `COPYING`. No warranty.
+
+Made by [Kavalo](https://www.kavalo.ai). If you'd rather not build it yourself, we can build this for you.

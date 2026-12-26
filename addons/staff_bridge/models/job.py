@@ -1,0 +1,75 @@
+from datetime import timedelta
+
+from odoo import api, fields, models
+
+from .employee import SHARED
+
+TRIES = 8
+
+
+class Job(models.Model):
+    _name = "staff.bridge.job"
+    _description = "Staff Bridge Job"
+    _order = "id desc"
+
+    direction = fields.Selection([("in", "From Enterprise"), ("out", "To Enterprise")], required=True)
+    contact = fields.Integer("Contact number", required=True)
+    state = fields.Selection([("waiting", "Waiting"), ("done", "Done"), ("failed", "Needs attention")], default="waiting", required=True, index=True)
+    result = fields.Char()
+    tries = fields.Integer()
+    next_try = fields.Datetime(default=fields.Datetime.now, required=True)
+
+    @api.model
+    def _add(self, direction, contact):
+        """One waiting job per contact and direction is enough: it reads the latest values anyway."""
+        same = [("direction", "=", direction), ("contact", "=", contact), ("state", "=", "waiting")]
+        if not self.search_count(same, limit=1):
+            self.create({"direction": direction, "contact": contact})
+        self.env.ref("staff_bridge.cron_queue").sudo()._trigger()
+
+    @api.model
+    def _run_queue(self):
+        for job in self.search([("state", "=", "waiting"), ("next_try", "<=", fields.Datetime.now())], order="id", limit=100):
+            job._run()
+
+    def _run(self):
+        people = self.env["hr.employee"]
+        self.tries += 1
+        try:
+            with self.env.cr.savepoint():
+                result = people._bridge_in(self.contact) if self.direction == "in" else people._bridge_out(self.contact)
+            self.write({"state": "done", "result": result})
+        except Exception as error:  # one bad contact must not stop the others
+            later = fields.Datetime.now() + timedelta(minutes=2 ** self.tries)
+            self.write({"state": "failed" if self.tries >= TRIES else "waiting", "result": str(error)[:300], "next_try": later})
+            self.env.ref("staff_bridge.cron_queue").sudo()._trigger(later)
+
+    def action_try_again(self):
+        self.write({"state": "waiting", "tries": 0, "next_try": fields.Datetime.now()})
+        self.env.ref("staff_bridge.cron_queue").sudo()._trigger()
+
+    @api.model
+    def _compare(self):
+        """The safety net: read both lists in full, and queue whatever is different."""
+        there = {row["contact"]: row["values"] for row in self.env["staff.bridge.enterprise"].contacts([]) if row["on_staff"]}
+        staff = self.env["hr.employee"].sudo().search([("bridge_contact", ">", 0)])
+        here = {person.bridge_contact: {name: person[name] or False for name in SHARED} for person in staff}
+        different = [contact for contact in there.keys() | here.keys() if there.get(contact) != here.get(contact)]
+        for contact in different:
+            self._add("in", contact)
+        return len(different)
+
+    @api.model
+    def action_compare(self):
+        self.check_access("write")
+        count = self.sudo()._compare()
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": "Staff Bridge",
+                "message": f"{count} different, now in the queue." if count else "Both sides match.",
+                "type": "warning" if count else "success",
+                "sticky": True,
+            },
+        }

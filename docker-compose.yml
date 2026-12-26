@@ -1,0 +1,37 @@
+name: staff
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: postgres
+    volumes:
+      - db:/var/lib/postgresql/data
+
+  odoo:
+    image: odoo:20.0
+    command: odoo --http-interface=0.0.0.0
+    depends_on: [db]
+    environment:
+      HOST: db
+      USER: odoo
+      PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "127.0.0.1:8069:8069"     # the staff system, on this computer only
+    volumes:
+      - ./addons:/mnt/extra-addons
+      - files:/var/lib/odoo
+
+  door:
+    image: nginx:alpine
+    depends_on: [odoo]
+    ports:
+      - "127.0.0.1:8070:80"       # the only thing the internet may reach
+    volumes:
+      - ./door.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  db:
+  files:

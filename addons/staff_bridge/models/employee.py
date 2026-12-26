@@ -1,0 +1,61 @@
+from odoo import api, fields, models
+
+# The only things that travel. Hours, shifts and time off stay here.
+SHARED = ["name", "work_email", "work_phone", "job_title"]
+
+
+class Employee(models.Model):
+    _inherit = "hr.employee"
+
+    bridge_contact = fields.Integer("Contact in Enterprise", copy=False, readonly=True, groups="hr.group_hr_user")
+    bridge_agreed = fields.Json(copy=False, groups="hr.group_hr_user")  # what both sides last agreed on
+
+    _bridge_contact_once = models.UniqueIndex("(bridge_contact) WHERE bridge_contact > 0")
+
+    def write(self, values):
+        """Somebody changed an employee here: tell Enterprise."""
+        result = super().write(values)
+        if not self.env.context.get("from_bridge") and any(name in values for name in SHARED):
+            for employee in self.sudo().filtered("bridge_contact"):
+                self.env["staff.bridge.job"].sudo()._add("out", employee.bridge_contact)
+        return result
+
+    @api.model
+    def _bridge_find(self, contact):
+        people = self.sudo().with_context(active_test=False, from_bridge=True)
+        return people.search([("bridge_contact", "=", contact)], limit=1)
+
+    @api.model
+    def _bridge_in(self, contact):
+        """Enterprise -> Community. We read the contact ourselves; the webhook only said where to look."""
+        rows = self.env["staff.bridge.enterprise"].contacts([("id", "=", contact)])
+        employee = self._bridge_find(contact)
+        if not rows or not rows[0]["on_staff"]:
+            if employee.active:
+                employee.active = False
+                return f"{employee.name}: archived"
+            return "Not on staff, nothing to do"
+
+        theirs = rows[0]["values"]
+        if not employee:
+            employee = employee.create({**theirs, "bridge_contact": contact, "bridge_agreed": theirs})
+            return f"{employee.name}: added"
+
+        # Take over what changed there, unless it was also changed here. Then ours wins.
+        agreed = employee.bridge_agreed or {}
+        news = {n: v for n, v in theirs.items() if v != agreed.get(n) and (employee[n] or False) == agreed.get(n)}
+        back = not employee.active
+        employee.write({**news, "active": True, "bridge_agreed": {**agreed, **news}})
+        return f"{employee.name}: " + (", ".join(news) or ("back on staff" if back else "no change"))
+
+    @api.model
+    def _bridge_out(self, contact):
+        """Community -> Enterprise. Only the fields that changed."""
+        employee = self._bridge_find(contact)
+        ours = {name: employee[name] or False for name in SHARED}
+        agreed = employee.bridge_agreed or {}
+        news = {name: value for name, value in ours.items() if value != agreed.get(name)}
+        if news:
+            self.env["staff.bridge.enterprise"].write_back(contact, news)
+            employee.bridge_agreed = ours
+        return f"{employee.name}: " + (", ".join(news) + " sent" if news else "no change")

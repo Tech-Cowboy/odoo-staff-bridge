@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="settings_form" model="ir.ui.view">
+        <field name="name">res.config.settings.staff.bridge</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="inside">
+                <app string="Staff Bridge" data-string="Staff Bridge" name="staff_bridge" groups="base.group_system">
+                    <block title="Connection to Enterprise">
+                        <setting string="Enterprise address" help="The address you open in the browser, without /odoo">
+                            <field name="bridge_url" placeholder="https://mycompany.odoo.com"/>
+                        </setting>
+                        <setting string="Database name">
+                            <field name="bridge_db" placeholder="mycompany"/>
+                        </setting>
+                        <setting string="API key" help="Made by the bridge user in Enterprise">
+                            <field name="bridge_key" password="True"/>
+                        </setting>
+                        <setting string="Staff field" help="Technical name of the checkbox on the contact">
+                            <field name="bridge_field"/>
+                        </setting>
+                    </block>
+                    <button name="action_bridge_test" type="object" string="Save and test the connection" noSaveDialog="true" class="btn-primary ms-3 mb-4"/>
+                    <block title="The way back: webhook">
+                        <setting string="Our public address" help="Where Enterprise can reach this server">
+                            <field name="bridge_public_url" placeholder="https://staff.mycompany.com"/>
+                        </setting>
+                        <setting string="Webhook address" help="Paste this into the automation rule in Enterprise. Treat it like a password.">
+                            <field name="bridge_webhook" widget="CopyClipboardChar"/>
+                        </setting>
+                    </block>
+                </app>
+            </xpath>
+        </field>
+    </record>
+</odoo>
