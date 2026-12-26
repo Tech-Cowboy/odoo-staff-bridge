@@ -117,8 +117,8 @@ class Employee(models.Model):
             if name == "work_email" and employee.user_id:
                 # The link for a new password goes to this address. Whoever may edit contacts there could get into any login here.
                 said = ". The email stays as it is here, because a login belongs to it"
-                if not ours[name]:
-                    here[name] = False  # there is nothing we could send back
+                if not ours[name] or rows[0].get("login"):
+                    here[name] = ours[name]  # there is nothing to send back, or it is a login there as well. Then each keeps its own
             elif back or name not in changed:
                 news[name] = value
         employee.write({**news, "active": True})
@@ -143,10 +143,22 @@ class Employee(models.Model):
         if not rows or not rows[0]["on_staff"]:  # the comparison archives the employee
             return f"{employee.name}: not on staff in Enterprise any more, so nothing was sent"
 
-        here = agreed.pop("here", {})
-        if employee.user_id and news.get("work_email") is False:
-            here["work_email"] = news.pop("work_email")  # a login without an email. Enterprise keeps what it has
-        if news:
-            self.env["staff.bridge.enterprise"].write_back(contact, news)
-        employee._bridge_settle({**agreed, **news}, {name: value for name, value in here.items() if name not in news})
-        return f"{employee.name}: " + (", ".join(news) + " sent" if news else "no change")
+        theirs, login = rows[0]["values"], rows[0].get("login")
+        agreed.update({name: theirs[name] for name in news})
+        here = {name: value for name, value in agreed.pop("here", {}).items() if name not in news}
+        news = {name: value for name, value in news.items() if value != theirs[name]}
+        said = ""
+        if "work_email" in news and (login or employee.user_id and not news["work_email"]):  # for the same reason as above
+            here["work_email"] = news.pop("work_email")
+            said = ". The email stays as it is there, because " + ("a login belongs to it" if login else "the login here has none")
+        try:
+            if news:
+                self.env["staff.bridge.enterprise"].write_back(contact, news)
+        except EnterpriseError as error:
+            if not login or error.status != 403:
+                raise
+            # Odoo lets only those who manage users change the contact of somebody with a login. Trying again wouldn't help.
+            employee._bridge_settle(agreed, {**here, **news})
+            return f"{employee.name} has a login in Enterprise, so only an administrator can change that contact there. Not sent: {', '.join(news)}"
+        employee._bridge_settle({**agreed, **news}, here)
+        return f"{employee.name}: " + (", ".join(news) + " sent" if news else "no change") + said

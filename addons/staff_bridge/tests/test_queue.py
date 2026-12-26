@@ -13,14 +13,15 @@ SILENT = "Enterprise did not answer (ConnectTimeout). Check the address."
 
 @tagged("at_install", "-post_install")  # before other modules add their own work to the queue
 class TestQueue(TransactionCase):
-    """A stand-in for Enterprise with three contacts, no network. asked counts how often it was asked."""
+    """A stand-in for Enterprise with three contacts, no network. asked counts how often it was asked, unticked are those who aren't on staff,
+    logins those who have a login there, and refused those the bridge user may not change."""
 
     def setUp(self):
         super().setUp()
         self.there = {number: {"name": name, "work_email": False, "work_phone": False, "job_title": False} for number, name in ((7, "Lena Marsh"), (8, "Owen Pryce"), (9, "Dana Whitlock"))}
-        self.asked, self.meanwhile, self.unticked = [], lambda: None, set()
+        self.asked, self.meanwhile, self.unticked, self.logins, self.refused = [], lambda: None, set(), set(), set()
         self.put("staff.bridge.enterprise", "contacts", self.answer)
-        self.put("staff.bridge.enterprise", "write_back", lambda _self, contact, values: self.there[contact].update(values))
+        self.put("staff.bridge.enterprise", "write_back", self.write_back)
         self.put("ir.cron", "_commit_progress", lambda *_args, **_more: None)  # the queue saves after every job
         self.env["hr.employee"].search([("bridge_contact", ">", 0)]).with_context(from_bridge=True).bridge_contact = 0
         self.jobs = self.env["staff.bridge.job"]
@@ -31,9 +32,14 @@ class TestQueue(TransactionCase):
 
     def answer(self, domain):
         self.asked.append(domain)
-        rows = [{"contact": number, "on_staff": number not in self.unticked, "values": dict(values)} for number, values in self.there.items() if not domain or number == domain[0][2]]
+        rows = [{"contact": number, "on_staff": number not in self.unticked, "login": number in self.logins, "values": dict(values)} for number, values in self.there.items() if not domain or number == domain[0][2]]
         self.meanwhile()
         return rows
+
+    def write_back(self, contact, values):
+        if contact in self.refused:
+            raise EnterpriseError("Enterprise said 403: you may not", 403)
+        self.there[contact].update(values)
 
     def person(self, contact):
         return self.env["hr.employee"].with_context(active_test=False).search([("bridge_contact", "=", contact)])
@@ -198,3 +204,28 @@ class TestQueue(TransactionCase):
         self.bring(8)
         self.person(8).active = True  # changed their mind here
         self.assertEqual((self.jobs._compare(), self.person(8).active), (0, True))
+
+    def test_somebody_with_a_login_in_enterprise(self):
+        """Odoo lets only administrators change that contact. And its email is where the link for a new password goes."""
+        self.bring(9)
+        self.logins = self.refused = {9}
+        self.person(9).work_phone = "555 0103"
+        self.jobs._run_queue()
+        self.assertEqual((self.jobs.search([], limit=1).state, self.there[9]["work_phone"]), ("done", False))
+        self.assertEqual(self.last(), "Dana Whitlock has a login in Enterprise, so only an administrator can change that contact there. Not sent: work_phone")
+        self.unticked = {7, 8}
+        self.assertEqual((self.jobs._compare(), self.person(9).work_phone), (0, "555 0103"), "not every hour again")
+        self.there[9]["work_phone"] = "555 0104"
+        self.bring(9)
+        self.assertEqual((self.person(9).work_phone, self.jobs._compare()), ("555 0104", 0), "from there, it comes")
+
+        self.refused = set()  # the key of an administrator
+        self.person(9).write({"work_phone": "555 0105", "work_email": "dana@else.example"})
+        self.jobs._run_queue()
+        self.assertEqual((self.there[9]["work_phone"], self.there[9]["work_email"], self.jobs._compare()), ("555 0105", False, 0))
+        self.assertEqual(self.last(), "Dana Whitlock: work_phone sent. The email stays as it is there, because a login belongs to it")
+
+        self.logins, self.refused = set(), {9}  # any other refusal is a problem to look at
+        self.person(9).work_phone = "555 0106"
+        self.jobs._run_queue()
+        self.assertEqual((self.jobs.search([], limit=1).state, self.last()), ("waiting", "Enterprise said 403: you may not"))

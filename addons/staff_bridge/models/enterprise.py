@@ -7,7 +7,9 @@ NO_ANSWER = "Enterprise did not answer"
 
 
 class EnterpriseError(Exception):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 class Enterprise(models.AbstractModel):
@@ -31,9 +33,9 @@ class Enterprise(models.AbstractModel):
         except requests.RequestException as error:
             raise EnterpriseError(f"{NO_ANSWER} ({type(error).__name__}). Check the address.") from error
         if answer.status_code == 401:
-            raise EnterpriseError("Enterprise said 401: the API key is wrong or has expired.")
+            raise EnterpriseError("Enterprise said 401: the API key is wrong or has expired.", 401)
         if answer.status_code != 200:
-            raise EnterpriseError(f"Enterprise said {answer.status_code}: {answer.text[:200]}")
+            raise EnterpriseError(f"Enterprise said {answer.status_code}: {answer.text[:200]}", answer.status_code)
         return answer.json()
 
     @api.private
@@ -42,13 +44,14 @@ class Enterprise(models.AbstractModel):
 
     @api.private
     def contacts(self, domain):
-        """The contacts, in our own words. 'on_staff' is the checkbox."""
+        """The contacts, in our own words. 'on_staff' is the checkbox, 'login' says whether it is somebody who works in Enterprise."""
         staff = self._setting("field")
-        names = ["name", "email", "phone", "function", "active", staff]
+        names = ["name", "email", "phone", "function", "active", "partner_share", staff]
         rows = self._call("search_read", domain=domain, fields=names, context={"active_test": False})
         return [{
             "contact": row["id"],
             "on_staff": row[staff] and row["active"],
+            "login": not row.get("partner_share", True),
             "values": {
                 "name": row["name"],
                 "work_email": row["email"] or False,

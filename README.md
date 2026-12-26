@@ -160,6 +160,8 @@ Odoo takes the email and phone of a new login over to the employee, also when th
 
 From then on, change that email in Community. What somebody enters in Enterprise isn't taken over any more, and the one from Community goes back there. The link for a new password is sent to this address, so whoever may edit contacts in Enterprise could otherwise get into the login. Name, phone and job title still travel both ways.
 
+**Somebody who also has a login in Enterprise:** what is changed there comes over as usual. The other way round, Odoo lets only administrators change the contact of somebody with a login, and the bridge user is none. So a change in Community stays in Community, and the queue says so. Make it in Enterprise instead. The email of such a contact is never changed by the bridge, whatever rights its user has.
+
 ## What this does not cover
 
 - Backups, updates, HTTPS and monitoring of your Community server

@@ -9,10 +9,10 @@ class TestLogin(TransactionCase):
 
     def setUp(self):
         super().setUp()
-        self.on_staff = True
+        self.on_staff, self.login_there = True, False
         self.there = {"name": "Lena Marsh", "work_email": "lena@example.com", "work_phone": "555 0100", "job_title": "Cashier"}
         bridge = self.registry["staff.bridge.enterprise"]
-        self.startPatcher(patch.object(bridge, "contacts", lambda *args: [{"contact": 7, "on_staff": self.on_staff, "values": dict(self.there)}]))
+        self.startPatcher(patch.object(bridge, "contacts", lambda *args: [{"contact": 7, "on_staff": self.on_staff, "login": self.login_there, "values": dict(self.there)}]))
         self.startPatcher(patch.object(bridge, "write_back", lambda _self, contact, values: self.there.update(values)))
         self.env["hr.employee"].search([("bridge_contact", ">", 0)]).with_context(from_bridge=True).bridge_contact = 0
         self.jobs = self.env["staff.bridge.job"]
@@ -93,6 +93,16 @@ class TestLogin(TransactionCase):
         self.lena.work_email = "lena@example.com"
         self.run_queue()
         self.assertEqual((user.email, self.there["work_email"], self.jobs._compare()), ("lena@example.com", "lena@example.com", 0))
+
+    def test_a_login_on_both_sides(self):
+        user = self.login(email="lena@example.com")
+        self.lena.user_id, self.login_there = user, True
+        self.change_there(work_email="lena@office.example")
+        self.assertEqual((user.email, self.there["work_email"], self.jobs._compare()), ("lena@example.com", "lena@office.example", 0), "each keeps its own")
+        user.email = "lena@home.example"
+        self.jobs._compare()
+        self.run_queue()
+        self.assertEqual((self.there["work_email"], self.jobs._compare()), ("lena@office.example", 0))
 
     def test_a_contact_with_the_email_of_somebody_elses_login(self):
         user = self.login(email="office@example.com")
