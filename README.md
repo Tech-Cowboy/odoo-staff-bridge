@@ -121,6 +121,12 @@ docker compose exec odoo sh -c 'odoo --db_host=$HOST -r $USER -w $PASSWORD -d st
 docker compose restart odoo
 ```
 
+What is new in 20.0.1.1.0:
+
+- Programs can change an employee over Odoo's API again. Before, with the bridge installed, Odoo answered `missing a required argument: 'values'`.
+- A change that is made while the last one is on its way isn't left out any more.
+- While Enterprise can't be reached, the queue waits instead of asking again for every single change. The hourly comparison goes on by itself afterwards, also after a week.
+
 ## Giving somebody a login
 
 Odoo takes the email and phone of a new login over to the employee, also when they are empty. Since version 20.0.1.0.1 the bridge fills in what is missing on the login first, so nothing gets lost. If the login has another email, that one counts, and Enterprise gets it with the next comparison.

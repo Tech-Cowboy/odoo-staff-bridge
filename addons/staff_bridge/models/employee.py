@@ -12,12 +12,12 @@ class Employee(models.Model):
 
     _bridge_contact_once = models.UniqueIndex("(bridge_contact) WHERE bridge_contact > 0")
 
-    def write(self, values):
-        """Somebody changed an employee here: tell Enterprise."""
-        if values.get("user_id"):
-            self._bridge_fill_login(self.env["res.users"].browse(values["user_id"]))
-        result = super().write(values)
-        if not self.env.context.get("from_bridge") and any(name in values for name in SHARED):
+    def write(self, vals):
+        """Somebody changed an employee here: tell Enterprise. Odoo's API passes arguments by name, so this one has to be called vals."""
+        if vals.get("user_id"):
+            self._bridge_fill_login(self.env["res.users"].browse(vals["user_id"]))
+        result = super().write(vals)
+        if not self.env.context.get("from_bridge") and any(name in vals for name in SHARED):
             for employee in self.sudo().filtered("bridge_contact"):
                 self.env["staff.bridge.job"].sudo()._add("out", employee.bridge_contact)
         return result
@@ -63,6 +63,8 @@ class Employee(models.Model):
     def _bridge_out(self, contact):
         """Community -> Enterprise. Only the fields that changed."""
         employee = self._bridge_find(contact)
+        if not employee:
+            return "Deleted here in the meantime, nothing to do"
         ours = {name: employee[name] or False for name in SHARED}
         agreed = employee.bridge_agreed or {}
         news = {name: value for name, value in ours.items() if value != agreed.get(name)}

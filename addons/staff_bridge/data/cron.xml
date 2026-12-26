@@ -12,7 +12,7 @@
         <field name="name">Staff Bridge: compare both sides</field>
         <field name="model_id" ref="model_staff_bridge_job"/>
         <field name="state">code</field>
-        <field name="code">model._compare() if env['ir.config_parameter'].sudo().get_str('staff_bridge.key') else None</field>
+        <field name="code">model._compare_by_the_clock()</field>
         <field name="interval_number">1</field>
         <field name="interval_type">hours</field>
     </record>

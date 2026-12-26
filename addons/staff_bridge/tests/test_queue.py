@@ -1,0 +1,87 @@
+from unittest.mock import patch
+
+from odoo import fields
+from odoo.tests import TransactionCase, tagged
+
+from ..models.enterprise import EnterpriseError
+
+SILENT = "Enterprise did not answer (ConnectTimeout). Check the address."
+
+
+@tagged("at_install", "-post_install")  # before other modules add their own work to the queue
+class TestQueue(TransactionCase):
+    """A stand-in for Enterprise with three contacts, no network. asked counts how often it was asked."""
+
+    def setUp(self):
+        super().setUp()
+        self.there = {number: {"name": name, "work_email": False, "work_phone": False, "job_title": False} for number, name in ((7, "Lena Marsh"), (8, "Owen Pryce"), (9, "Dana Whitlock"))}
+        self.asked, self.meanwhile = [], lambda: None
+        self.put("staff.bridge.enterprise", "contacts", self.answer)
+        self.put("staff.bridge.enterprise", "write_back", lambda _self, contact, values: self.there[contact].update(values))
+        self.put("ir.cron", "_commit_progress", lambda *_args, **_more: None)  # the queue saves after every job
+        self.env["hr.employee"].search([("bridge_contact", ">", 0)]).with_context(from_bridge=True).bridge_contact = 0
+        self.jobs = self.env["staff.bridge.job"]
+        self.jobs.search([]).unlink()
+
+    def put(self, model, name, new):
+        self.startPatcher(patch.object(self.registry[model], name, new))
+
+    def answer(self, domain):
+        self.asked.append(domain)
+        rows = [{"contact": number, "on_staff": True, "values": dict(values)} for number, values in self.there.items() if not domain or number == domain[0][2]]
+        self.meanwhile()
+        return rows
+
+    def person(self, contact):
+        return self.env["hr.employee"].search([("bridge_contact", "=", contact)])
+
+    def test_changes_that_wait_together_are_one_question(self):
+        for _webhook in range(3):
+            self.jobs._add("in", 7)
+        self.jobs._run_queue()
+        self.assertEqual((len(self.asked), self.jobs.search([]).mapped("state"), self.person(7).name), (1, ["done"] * 3, "Lena Marsh"))
+
+    def test_a_change_while_the_last_one_is_being_read(self):
+        def renamed():
+            self.meanwhile = lambda: None
+            self.there[7]["name"] = "Lena Brook"
+            self.jobs._add("in", 7)
+        self.meanwhile = renamed
+        self.jobs._add("in", 7)
+        self.jobs._run_queue()
+        self.assertEqual(self.person(7).name, "Lena Marsh")
+        self.jobs._run_queue()
+        self.assertEqual(self.person(7).name, "Lena Brook")
+
+    def test_no_answer(self):
+        self.put("staff.bridge.enterprise", "contacts", lambda _self, domain: (self.asked.append(domain), (_ for _ in ()).throw(EnterpriseError(SILENT))))
+        for number in (7, 7, 8, 9):
+            self.jobs._add("in", number)
+        self.jobs._run_queue()
+        jobs = self.jobs.search([], order="id")
+        self.assertEqual((len(self.asked), jobs.mapped("tries"), set(jobs.mapped("state"))), (1, [1, 1, 0, 0], {"waiting"}), "the others don't wait for an answer as well")
+        self.assertTrue(jobs[1].next_try > fields.Datetime.now() >= jobs[2].next_try)
+
+    def test_the_comparison_goes_on_after_trouble(self):
+        self.env["ir.config_parameter"].set_str("staff_bridge.key", "test")
+        self.assertIn("_compare_by_the_clock", self.env.ref("staff_bridge.cron_compare").code)
+        with patch.object(self.registry["staff.bridge.enterprise"], "contacts", lambda *_args: []), self.assertLogs("odoo.addons.staff_bridge.models.job", "WARNING"):
+            self.jobs._compare_by_the_clock()  # no error, because Odoo switches off a job that fails for a week
+        self.jobs._compare_by_the_clock()
+        self.jobs._compare_by_the_clock()
+        self.assertEqual(sorted(self.jobs.search([]).mapped("contact")), [7, 8, 9], "found again, queued once")
+
+    def test_deleted_before_it_was_sent(self):
+        self.jobs._add("in", 8)
+        self.jobs._run_queue()
+        self.person(8).work_phone = "555 0101"
+        self.person(8).unlink()
+        self.jobs._run_queue()
+        self.assertEqual((self.jobs.search([], limit=1).result, self.there[8]["name"]), ("Deleted here in the meantime, nothing to do", "Owen Pryce"))
+
+    def test_the_api_can_change_an_employee(self):
+        self.jobs._add("in", 9)
+        self.jobs._run_queue()
+        self.person(9).write(vals={"work_phone": "555 0102"})  # this is how it arrives: every argument by its name
+        self.jobs._run_queue()
+        self.assertEqual(self.there[9]["work_phone"], "555 0102")

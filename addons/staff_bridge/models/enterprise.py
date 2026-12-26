@@ -3,6 +3,9 @@ import requests
 from odoo import api, models
 
 
+NO_ANSWER = "Enterprise did not answer"
+
+
 class EnterpriseError(Exception):
     pass
 
@@ -26,7 +29,7 @@ class Enterprise(models.AbstractModel):
         try:
             answer = requests.post(url, json=values, headers=headers, timeout=20)
         except requests.RequestException as error:
-            raise EnterpriseError(f"Enterprise did not answer ({type(error).__name__}). Check the address.") from error
+            raise EnterpriseError(f"{NO_ANSWER} ({type(error).__name__}). Check the address.") from error
         if answer.status_code == 401:
             raise EnterpriseError("Enterprise said 401: the API key is wrong or has expired.")
         if answer.status_code != 200:
