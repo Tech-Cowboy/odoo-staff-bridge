@@ -1,7 +1,10 @@
+import runpy
+from datetime import date
 from unittest.mock import patch
 
 from odoo import fields
 from odoo.tests import TransactionCase, tagged
+from odoo.tools import file_path
 
 from ..models.enterprise import EnterpriseError
 
@@ -107,3 +110,28 @@ class TestQueue(TransactionCase):
         self.jobs._run_queue()
         self.jobs._run_queue()
         self.assertEqual((self.person(8).active, self.person(8).work_phone, self.there[8]["job_title"]), (True, "555 0102", "Baker"), "back, with the newer number")
+
+    def test_the_time_zone(self):
+        """On UTC, the hours of an evening in Los Angeles would land on the next day."""
+        self.env.ref("base.user_admin").tz = "America/Los_Angeles"
+        for contact, company, expected in ((7, "UTC", "America/Los_Angeles"), (8, "Europe/Vienna", "Europe/Vienna")):
+            self.env.company.tz = company
+            self.jobs._add("in", contact)
+            self.jobs._run_queue()
+            self.assertEqual((self.person(contact).tz, self.person(contact).resource_id.tz), (expected, expected))
+        evening = self.env["hr.attendance"].create({"employee_id": self.person(7).id, "check_in": "2026-12-24 02:00:00", "check_out": "2026-12-24 05:00:00"})
+        self.assertEqual(evening.date, date(2026, 12, 23))
+
+    def test_the_update_corrects_the_time_zone(self):
+        for contact in self.there:
+            self.jobs._add("in", contact)
+        self.jobs._run_queue()
+        lena, owen, dana = map(self.person, (7, 8, 9))
+        by_hand = lena.create({"name": "Mia Holt"})
+        dana.user_id = self.env["res.users"].create({"name": "Dana Whitlock", "login": "dana"})
+        (lena | dana | by_hand).tz = "UTC"
+        owen.tz, self.env.company.tz = "Asia/Tokyo", "Europe/Vienna"
+        self.env.flush_all()
+        runpy.run_path(file_path("staff_bridge/migrations/20.0.1.1.0/post-people.py"))["migrate"](self.env.cr, "20.0.1.0.3")
+        self.env.invalidate_all()
+        self.assertEqual([lena.tz, owen.tz, dana.tz, by_hand.tz], ["Europe/Vienna", "Asia/Tokyo", "UTC", "UTC"])

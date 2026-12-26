@@ -98,7 +98,7 @@ Contacts > Studio > **Automations** > New.
 
 ## 8. Try it
 
-Tick **Staff** on a contact and save. The person appears under Employees in Community.
+Tick **Staff** on a contact and save. The person appears under Employees in Community, with the time zone of your company, or of the administrator while the company says UTC, as a new one does (Settings > Companies).
 
 People you ticked before the rule existed: Staff Bridge > **Compare both sides**.
 

@@ -45,6 +45,13 @@ class Employee(models.Model):
         people = self.sudo().with_context(active_test=False, from_bridge=True)
         return people.search([("bridge_contact", "=", contact)], limit=1)
 
+    @api.model
+    def _bridge_zone(self):
+        """The queue has no time zone, and Odoo would put everybody on UTC. Then the hours of an evening land on the next day. A new company says
+        UTC as well, whatever its address, and then the administrator's is the better guess."""
+        zone, administrator = self.env.company.tz, self.env.ref("base.user_admin", raise_if_not_found=False)
+        return zone if zone and zone != "UTC" else administrator and administrator.sudo().tz or "UTC"
+
     def _bridge_values(self):
         return {name: self[name] or False for name in SHARED}
 
@@ -82,7 +89,7 @@ class Employee(models.Model):
 
         theirs = rows[0]["values"]
         if not employee:
-            employee = employee.create({**theirs, "bridge_contact": contact})
+            employee = employee.create({**theirs, "tz": self._bridge_zone(), "bridge_contact": contact})
             employee._bridge_settle(theirs, {})
             return f"{employee.name}: added"
 
