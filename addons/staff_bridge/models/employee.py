@@ -86,7 +86,8 @@ class Employee(models.Model):
             employee._bridge_settle(theirs, {})
             return f"{employee.name}: added"
 
-        # Take over what changed there, unless it was also changed here. Then ours wins, and goes there.
+        # Take over what changed there, unless it was also changed here. Then ours wins, and goes there. For somebody who comes back, theirs wins.
+        back = not employee.active
         ours, changed, agreed, news, said = employee._bridge_values(), employee._bridge_changed(), employee.bridge_agreed or {}, {}, ""
         here = agreed.get("here", {})
         for name, value in theirs.items():
@@ -100,9 +101,8 @@ class Employee(models.Model):
                 said = ". The email stays as it is here, because a login belongs to it"
                 if not ours[name]:
                     here[name] = False  # there is nothing we could send back
-            elif name not in changed:
+            elif back or name not in changed:
                 news[name] = value
-        back = not employee.active
         employee.write({**news, "active": True})
         employee._bridge_settle(theirs, here)
         if employee._bridge_changed():
@@ -115,8 +115,16 @@ class Employee(models.Model):
         employee = self._bridge_find(contact)
         if not employee:
             return "Deleted here in the meantime, nothing to do"
-        ours, agreed = employee._bridge_values(), dict(employee.bridge_agreed or {})
+        ours, agreed = employee._bridge_values(), employee.bridge_agreed or {}
         news = {name: ours[name] for name in employee._bridge_changed()}
+        if not news:
+            return f"{employee.name}: no change"
+        if not employee.active:
+            return f"{employee.name}: archived here, so nothing was sent"
+        rows = self.env["staff.bridge.enterprise"].contacts([("id", "=", contact)])
+        if not rows or not rows[0]["on_staff"]:  # the comparison archives the employee
+            return f"{employee.name}: not on staff in Enterprise any more, so nothing was sent"
+
         here = agreed.pop("here", {})
         if employee.user_id and news.get("work_email") is False:
             here["work_email"] = news.pop("work_email")  # a login without an email. Enterprise keeps what it has

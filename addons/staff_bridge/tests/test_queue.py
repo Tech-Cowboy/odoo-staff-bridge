@@ -15,7 +15,7 @@ class TestQueue(TransactionCase):
     def setUp(self):
         super().setUp()
         self.there = {number: {"name": name, "work_email": False, "work_phone": False, "job_title": False} for number, name in ((7, "Lena Marsh"), (8, "Owen Pryce"), (9, "Dana Whitlock"))}
-        self.asked, self.meanwhile = [], lambda: None
+        self.asked, self.meanwhile, self.unticked = [], lambda: None, set()
         self.put("staff.bridge.enterprise", "contacts", self.answer)
         self.put("staff.bridge.enterprise", "write_back", lambda _self, contact, values: self.there[contact].update(values))
         self.put("ir.cron", "_commit_progress", lambda *_args, **_more: None)  # the queue saves after every job
@@ -28,12 +28,15 @@ class TestQueue(TransactionCase):
 
     def answer(self, domain):
         self.asked.append(domain)
-        rows = [{"contact": number, "on_staff": True, "values": dict(values)} for number, values in self.there.items() if not domain or number == domain[0][2]]
+        rows = [{"contact": number, "on_staff": number not in self.unticked, "values": dict(values)} for number, values in self.there.items() if not domain or number == domain[0][2]]
         self.meanwhile()
         return rows
 
     def person(self, contact):
-        return self.env["hr.employee"].search([("bridge_contact", "=", contact)])
+        return self.env["hr.employee"].with_context(active_test=False).search([("bridge_contact", "=", contact)])
+
+    def last(self):
+        return self.jobs.search([], limit=1).result
 
     def test_changes_that_wait_together_are_one_question(self):
         for _webhook in range(3):
@@ -85,3 +88,22 @@ class TestQueue(TransactionCase):
         self.person(9).write(vals={"work_phone": "555 0102"})  # this is how it arrives: every argument by its name
         self.jobs._run_queue()
         self.assertEqual(self.there[9]["work_phone"], "555 0102")
+
+    def test_nothing_is_sent_about_somebody_who_left(self):
+        self.jobs._add("in", 8)
+        self.jobs._run_queue()
+        self.unticked = {8}  # and the webhook got lost
+        self.person(8).work_phone = "555 0101"
+        self.jobs._run_queue()
+        self.assertEqual((self.last(), self.there[8]["work_phone"]), ("Owen Pryce: not on staff in Enterprise any more, so nothing was sent", False))
+        self.jobs._add("in", 8)
+        self.jobs._run_queue()
+        self.person(8).job_title = "Baker"
+        self.jobs._run_queue()
+        self.assertEqual((self.last(), self.there[8]["job_title"]), ("Owen Pryce: archived here, so nothing was sent", False))
+
+        self.unticked, self.there[8]["work_phone"] = set(), "555 0102"
+        self.jobs._add("in", 8)
+        self.jobs._run_queue()
+        self.jobs._run_queue()
+        self.assertEqual((self.person(8).active, self.person(8).work_phone, self.there[8]["job_title"]), (True, "555 0102", "Baker"), "back, with the newer number")
