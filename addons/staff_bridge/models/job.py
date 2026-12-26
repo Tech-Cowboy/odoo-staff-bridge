@@ -3,6 +3,7 @@ from datetime import timedelta
 from odoo import api, fields, models
 
 from .employee import SHARED
+from .enterprise import EnterpriseError
 
 TRIES = 8
 
@@ -51,7 +52,10 @@ class Job(models.Model):
     @api.model
     def _compare(self):
         """The safety net: read both lists in full, and queue whatever is different."""
-        there = {row["contact"]: row["values"] for row in self.env["staff.bridge.enterprise"].contacts([]) if row["on_staff"]}
+        rows = self.env["staff.bridge.enterprise"].contacts([])
+        if not rows:  # there are always contacts, so the bridge user lost its rights. Going on would archive everybody.
+            raise EnterpriseError("Enterprise showed no contacts at all, so nothing was changed. Check the rights of the bridge user.")
+        there = {row["contact"]: row["values"] for row in rows if row["on_staff"]}
         staff = self.env["hr.employee"].sudo().search([("bridge_contact", ">", 0)])
         here = {person.bridge_contact: {name: person[name] or False for name in SHARED} for person in staff}
         different = [contact for contact in there.keys() | here.keys() if there.get(contact) != here.get(contact)]
