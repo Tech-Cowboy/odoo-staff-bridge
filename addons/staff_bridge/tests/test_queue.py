@@ -38,6 +38,13 @@ class TestQueue(TransactionCase):
     def person(self, contact):
         return self.env["hr.employee"].with_context(active_test=False).search([("bridge_contact", "=", contact)])
 
+    def bring(self, *contacts):
+        """Their webhooks arrive, and what follows from them is done as well."""
+        for contact in contacts:
+            self.jobs._add("in", contact)
+        self.jobs._run_queue()
+        self.jobs._run_queue()
+
     def last(self):
         return self.jobs.search([], limit=1).result
 
@@ -131,7 +138,63 @@ class TestQueue(TransactionCase):
         dana.user_id = self.env["res.users"].create({"name": "Dana Whitlock", "login": "dana"})
         (lena | dana | by_hand).tz = "UTC"
         owen.tz, self.env.company.tz = "Asia/Tokyo", "Europe/Vienna"
+        owen.active = False
+        for person in (lena, owen):
+            person.bridge_agreed = {name: value for name, value in person.bridge_agreed.items() if name != "on_staff"}  # as it was before
         self.env.flush_all()
         runpy.run_path(file_path("staff_bridge/migrations/20.0.1.1.0/post-people.py"))["migrate"](self.env.cr, "20.0.1.0.3")
         self.env.invalidate_all()
         self.assertEqual([lena.tz, owen.tz, dana.tz, by_hand.tz], ["Europe/Vienna", "Asia/Tokyo", "UTC", "UTC"])
+        self.assertEqual((lena.bridge_agreed["on_staff"], owen.bridge_agreed["on_staff"], by_hand.bridge_agreed), (True, False, False))
+
+    def test_a_number_changed_on_both_sides(self):
+        self.bring(7)
+        self.person(7).work_contact_id.phone = "555 0111"  # through the login, which makes no job
+        self.there[7]["work_phone"] = "555 0222"
+        self.bring(7)
+        self.assertEqual((self.person(7).work_phone, self.there[7]["work_phone"]), ("555 0111", "555 0111"), "ours wins, and goes there")
+
+        self.person(7).work_contact_id.phone = self.there[7]["work_phone"] = "555 0333"  # both enter the same
+        self.bring(7)
+        self.there[7]["work_phone"] = "555 0444"
+        self.bring(7)
+        self.assertEqual(self.person(7).work_phone, "555 0444", "the next one arrives")
+
+        self.person(7).work_contact_id.phone, self.there[7]["work_phone"], self.there[7]["job_title"] = "555 0111", "555 0222", "Baker"
+        self.unticked = {8, 9}
+        self.assertEqual(self.jobs._compare(), 1)  # the same when only the comparison finds it
+        self.jobs._run_queue()
+        self.jobs._run_queue()
+        self.assertEqual((self.there[7]["work_phone"], self.person(7).job_title, self.jobs._compare()), ("555 0111", "Baker", 0))
+
+    def test_archived_here_stays_archived(self):
+        self.bring(7, 8, 9)
+        self.person(8).active = False
+        self.assertEqual(self.jobs._compare(), 1)
+        self.jobs._run_queue()
+        self.assertEqual((self.person(8).active, self.last()), (False, "Owen Pryce: archived here, but Staff is still ticked in Enterprise. Untick it there, or unarchive the employee here"))
+        self.assertEqual(self.jobs._compare(), 0, "told once")
+        self.there[8]["work_phone"] = "555 0101"
+        self.bring(8)
+        self.assertEqual((self.person(8).active, self.jobs._compare()), (False, 0), "somebody saved the contact there")
+
+        self.unticked = {8}
+        self.bring(8)
+        self.unticked = set()
+        self.bring(8)
+        self.assertEqual((self.person(8).active, self.person(8).work_phone), (True, "555 0101"), "ticked anew")
+
+        self.person(8).active = False
+        self.unticked = {8}  # and both webhooks got lost
+        self.assertEqual(self.jobs._compare(), 1)
+        self.jobs._run_queue()
+        self.assertEqual(self.jobs._compare(), 0)
+        self.unticked = set()
+        self.assertEqual(self.jobs._compare(), 1)
+        self.jobs._run_queue()
+        self.assertEqual((self.person(8).active, self.jobs._compare()), (True, 0))
+
+        self.person(8).active = False
+        self.bring(8)
+        self.person(8).active = True  # changed their mind here
+        self.assertEqual((self.jobs._compare(), self.person(8).active), (0, True))

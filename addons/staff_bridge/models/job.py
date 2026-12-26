@@ -78,7 +78,7 @@ class Job(models.Model):
         if not rows:  # there are always contacts, so the bridge user lost its rights. Going on would archive everybody.
             raise EnterpriseError("Enterprise showed no contacts at all, so nothing was changed. Check the rights of the bridge user.")
         there = {row["contact"]: row for row in rows if row["on_staff"]}
-        staff = self.env["hr.employee"].sudo().search([("bridge_contact", ">", 0)])
+        staff = self.env["hr.employee"].sudo().with_context(active_test=False, from_bridge=True).search([("bridge_contact", ">", 0)])
         here = {person.bridge_contact: person for person in staff}
         ways = {contact: here.get(contact, staff.browse())._bridge_way(there.get(contact)) for contact in there.keys() | here.keys()}
         # What waits already is found again and again, there one job is enough.

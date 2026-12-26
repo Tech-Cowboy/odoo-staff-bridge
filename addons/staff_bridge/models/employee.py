@@ -10,7 +10,8 @@ class Employee(models.Model):
     _inherit = "hr.employee"
 
     bridge_contact = fields.Integer("Contact in Enterprise", copy=False, readonly=True, groups="hr.group_hr_user")
-    # What Enterprise had when both sides were last settled. Under "here" stands what we had then, if that was something else and stays so.
+    # What Enterprise had when both sides were last settled, and in "on_staff" whether the box was ticked. Under "here" stands what we had then,
+    # if that was something else and stays so.
     bridge_agreed = fields.Json(copy=False, groups="hr.group_hr_user")
 
     _bridge_contact_once = models.UniqueIndex("(bridge_contact) WHERE bridge_contact > 0")
@@ -63,9 +64,12 @@ class Employee(models.Model):
 
     def _bridge_way(self, row):
         """For the comparison: which way a change still has to go, "in" or "out". Nothing if both sides match, or differ and are to stay so."""
-        if not self or not row:
-            return "in"
-        agreed, ours, changed = self.bridge_agreed or {}, self._bridge_values(), self._bridge_changed()
+        agreed = self.bridge_agreed or {}
+        if not row:
+            return "in" if self.active or agreed.get("on_staff") else None
+        if not self.active:  # not here yet, back again, or archived here. The last one is told once
+            return None if agreed.get("on_staff") and "on_staff" in agreed.get("here", {}) else "in"
+        ours, changed = self._bridge_values(), self._bridge_changed()
         differ = {name: value for name, value in row["values"].items() if value != ours[name]}
         if any(value != agreed.get(name) for name, value in differ.items()):
             return "in"
@@ -74,6 +78,7 @@ class Employee(models.Model):
 
     def _bridge_settle(self, there, here):
         """Remember what Enterprise has now, and what we have where that stays different."""
+        here = {name: value for name, value in here.items() if name in SHARED}
         self.bridge_agreed = {**there, "on_staff": True, **({"here": here} if here else {})}
 
     @api.model
@@ -81,10 +86,14 @@ class Employee(models.Model):
         """Enterprise -> Community. We read the contact ourselves; the webhook only said where to look."""
         rows = self.env["staff.bridge.enterprise"].contacts([("id", "=", contact)])
         employee = self._bridge_find(contact)
+        agreed = employee.bridge_agreed or {}
+        here = agreed.get("here", {})
         if not rows or not rows[0]["on_staff"]:
             if employee.active:
-                employee.active = False
+                employee.write({"active": False, "bridge_agreed": {**agreed, "on_staff": False}})
                 return f"{employee.name}: archived"
+            if employee:
+                employee.bridge_agreed = {**agreed, "on_staff": False}
             return "Not on staff, nothing to do"
 
         theirs = rows[0]["values"]
@@ -92,11 +101,13 @@ class Employee(models.Model):
             employee = employee.create({**theirs, "tz": self._bridge_zone(), "bridge_contact": contact})
             employee._bridge_settle(theirs, {})
             return f"{employee.name}: added"
+        if not employee.active and agreed.get("on_staff"):  # the box isn't ticked anew, so somebody archived the employee here, and that counts
+            employee.bridge_agreed = {**agreed, "here": {**here, "on_staff": False}}
+            return f"{employee.name}: archived here, but Staff is still ticked in Enterprise. Untick it there, or unarchive the employee here"
 
         # Take over what changed there, unless it was also changed here. Then ours wins, and goes there. For somebody who comes back, theirs wins.
         back = not employee.active
-        ours, changed, agreed, news, said = employee._bridge_values(), employee._bridge_changed(), employee.bridge_agreed or {}, {}, ""
-        here = agreed.get("here", {})
+        ours, changed, news, said = employee._bridge_values(), employee._bridge_changed(), {}, ""
         for name, value in theirs.items():
             if value == agreed.get(name) and value != ours[name]:
                 continue  # nothing new there. What we have was changed here, or stays different

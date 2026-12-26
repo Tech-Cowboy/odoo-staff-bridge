@@ -102,6 +102,12 @@ Tick **Staff** on a contact and save. The person appears under Employees in Comm
 
 People you ticked before the rule existed: Staff Bridge > **Compare both sides**.
 
+## Somebody leaves
+
+Untick **Staff** in Enterprise. The employee is archived in Community and keeps all hours. Tick it again, and the same person is back.
+
+If you archive somebody in Community instead, they stay archived, and nothing changes in Enterprise. The queue tells you once that Staff is still ticked there. Untick it, or, if archiving was a mistake, unarchive the employee in Community. An employee you delete comes back with the next comparison as long as the box is ticked.
+
 ## When something doesn't arrive
 
 Look at Staff Bridge > **Queue** in Community. Every change is listed with its result. Failed ones are tried again by themselves, waiting longer each time, and there is a **Try again** button.
